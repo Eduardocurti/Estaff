@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" xmlns:mso="urn:schemas-microsoft-com:office:office" xmlns:msdt="uuid:C2F41010-65B3-11d1-A29F-00AA00C14882">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -130,6 +130,8 @@ footer li{margin:2px 0}
 .msrow em{font-style:normal;color:var(--ink2);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .msrow.all{border-bottom:1px solid var(--line);border-radius:10px 10px 0 0;font-weight:800;color:var(--green-d)}
 .mshint{font-size:11.5px;color:var(--muted);padding:6px 10px 2px;text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+.gapnote{margin-top:20px;background:var(--o1);border:1px solid var(--o2);border-radius:14px;padding:12px 16px;color:var(--orange-d);font-size:13px}
+.gapnote b{color:var(--ink)}
 .empty{text-align:center;padding:40px 18px;margin-top:20px;color:var(--ink2)}
 .empty b{color:var(--ink);font-size:16px}
 .panels{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:12px}
@@ -167,6 +169,13 @@ dialog#updDlg::backdrop{background:rgba(17,17,17,.45)}
 .ulog li.err{color:var(--orange-d);font-weight:600} .ulog li.err::before{content:"▲";color:var(--orange);left:3px;font-size:11px}
 .pick,.dl{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #updBody table.plain{margin-top:12px}
+.minp{width:100%;min-width:90px;border:1px solid #d6d6d6;border-radius:10px;padding:6px 8px;font:inherit;font-weight:700;text-align:right}
+.minp:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+.manual{margin-top:12px;border:1px solid var(--g2);background:var(--g1);border-radius:14px;padding:6px 14px 10px}
+.note.err{color:var(--orange-d);font-weight:700}
+.diag{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:12.5px}
+.diag summary{cursor:pointer;font-weight:700;color:var(--ink2)}
+.diag pre{white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;background:var(--wash);border-radius:8px;padding:8px;margin:8px 0;font-size:11.5px}
 
 /* utilização por loja */
 .rk-head,.rk-row{display:grid;grid-template-columns:150px minmax(0,1fr) 220px;gap:6px 14px;align-items:center}
@@ -214,6 +223,14 @@ dialog#updDlg::backdrop{background:rgba(17,17,17,.45)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+
+<!--[if gte mso 9]><xml>
+<mso:CustomDocumentProperties>
+<mso:_dlc_DocId msdt:dt="string">75DVEWA554PV-216173208-356881</mso:_dlc_DocId>
+<mso:_dlc_DocIdItemGuid msdt:dt="string">42f005b9-cc22-4b9d-b03d-b7e332a415ff</mso:_dlc_DocIdItemGuid>
+<mso:_dlc_DocIdUrl msdt:dt="string">https://cabanaburger.sharepoint.com/sites/documentos/_layouts/15/DocIdRedir.aspx?ID=75DVEWA554PV-216173208-356881, 75DVEWA554PV-216173208-356881</mso:_dlc_DocIdUrl>
+</mso:CustomDocumentProperties>
+</xml><![endif]-->
 </head>
 <body>
 
@@ -246,6 +263,8 @@ dialog#updDlg::backdrop{background:rgba(17,17,17,.45)}
 <main class="wrap">
   <div class="card empty" id="empty" hidden><b>Nenhuma loja selecionada.</b><br>Abra o filtro "Lojas" e marque pelo menos uma loja (ou use "Marcar / desmarcar todas").</div>
   <div id="content">
+
+  <div class="gapnote" id="gapNote" role="status" hidden></div>
 
   <div class="kpis" id="kpis" aria-live="polite"></div>
 
@@ -331,7 +350,8 @@ const nMil = n => 'R$ ' + (n/1000).toLocaleString('pt-BR',{maximumFractionDigits
 const SVGNS = 'http://www.w3.org/2000/svg';
 
 /* ===== Agregações (recalculáveis: "Atualizar base" acrescenta semanas e chama buildIndex) ===== */
-let lojas, weeks, months, lastDate, firstDate, cnt, cost, wk, wkc, closed, defaultMonth, lojasAlfa;
+let lojas, weeks, months, lastDate, firstDate, cnt, cost, wk, wkc, closed, defaultMonth, lojasAlfa, gaps, gapMonths;
+function wkStartF(lbl){ const [d,m]=lbl.split('–')[0].split('/').map(Number); return `2026-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
 function buildIndex(){
   lojas = DATA.lojas; weeks = DATA.weeks;
   months = [...new Set(DATA.jobs.map(j => j[2].slice(0,7)))].sort();
@@ -344,13 +364,19 @@ function buildIndex(){
     cnt[l][m] = (cnt[l][m]||0)+1; cost[l][m] = (cost[l][m]||0)+b;
     wk[l][w]++; wkc[l][w]+=b;
   });
+  // semanas que faltam entre a primeira e a última da base (ex.: pasta de uma semana nova sem as anteriores)
+  gaps=[]; gapMonths=new Set(); { const DAY=864e5, iso=t=>new Date(t).toISOString().slice(0,10), ws=weeks.map(wkStartF).sort();
+    for(let i=1;i<ws.length;i++){ const a=Date.parse(ws[i-1]+'T00:00:00Z'), b=Date.parse(ws[i]+'T00:00:00Z');
+      if(b-a>7*DAY){ const from=a+7*DAY; gaps.push({from:iso(from),to:iso(b-DAY),n:Math.round((b-from)/(7*DAY))}); for(let t=from;t<b;t+=7*DAY){ gapMonths.add(iso(t).slice(0,7)); gapMonths.add(iso(t+6*DAY).slice(0,7)); } } } }
   closed = months.filter(m=>!isPartial(m));
   defaultMonth = closed.length ? closed[closed.length-1] : months[months.length-1];
   lojasAlfa = lojas.map((_,i)=>i).sort((a,b)=>lojas[a].localeCompare(lojas[b],'pt-BR'));
 }
 const C = (l,m)=>cnt[l][m]||0, K=(l,m)=>cost[l][m]||0;
 const monthEnd = m => { const [y,mo]=m.split('-').map(Number); return new Date(Date.UTC(y,mo,0)).toISOString().slice(0,10); };
-const isPartial = m => lastDate < monthEnd(m);
+const isPartial = m => lastDate < monthEnd(m) || gapMonths.has(m);
+const partialNote = m => gapMonths.has(m) ? 'Mês incompleto: faltam semanas na base' : `Mês parcial (até ${dm(lastDate)})`;
+const partialTag = m => gapMonths.has(m) ? ' (incompleto)' : ' (parcial)';
 const monthName = m => MESES[Number(m.slice(5))-1];
 const monthAbbr = m => MABR[Number(m.slice(5))-1];
 const dm = iso => iso.slice(8)+'/'+iso.slice(5,7);
@@ -433,7 +459,7 @@ function renderHeader(){
   $('asof').replaceChildren(a,b);
   const g=$('monthChips'); g.replaceChildren();
   months.forEach(m=>{
-    const c=el('button','chip', monthAbbr(m)+'/'+m.slice(2,4)+(isPartial(m)?' (parcial)':''));
+    const c=el('button','chip', monthAbbr(m)+'/'+m.slice(2,4)+(isPartial(m)?partialTag(m):''));
     c.type='button'; c.setAttribute('aria-pressed', String(selMonths.has(m)));
     c.addEventListener('click',e=>pickMonth(m,e));
     g.appendChild(c);
@@ -448,6 +474,10 @@ function renderHeader(){
   const k=kSel();
   if(k===1) hint.appendChild(document.createTextNode('Ctrl + clique para escolher vários meses'));
   else { hint.appendChild(document.createTextNode('Meta do período: ')); hint.appendChild(el('b','',`${LIMIT} × ${k} meses = ${periodLimit()} por loja`)); }
+  const gn=$('gapNote'); gn.replaceChildren();
+  if(gaps.length){ gn.hidden=false; const tot=gaps.reduce((s,g)=>s+g.n,0);
+    gn.appendChild(el('b','',`Faltam ${tot} ${tot===1?'semana':'semanas'} na base: `)); gn.appendChild(document.createTextNode(gaps.map(g=>`${dm(g.from)} a ${dm(g.to)}`).join('; ')+'. Os meses afetados aparecem como incompletos. Clique em "Atualizar base" e selecione a pasta Estaff (a pasta que contém todas as semanas) para carregar as semanas que faltam.')); }
+  else gn.hidden=true;
   syncStoreMenu();
 }
 
@@ -489,7 +519,7 @@ function renderKPIs(){
   // comparação com o período imediatamente anterior, de mesmo tamanho
   const sub1=el('div','s');
   const idxs=ms.map(m=>months.indexOf(m)); const contig=isContig(ms); const start=idxs[0];
-  if(partialIn.length) sub1.textContent = `Inclui mês parcial (${partialIn.map(monthAbbr).join(', ')}): dados até ${dm(lastDate)}. Sem comparação.`;
+  if(partialIn.length) sub1.textContent = `Inclui mês parcial ou incompleto (${partialIn.map(monthAbbr).join(', ')}). Sem comparação.`;
   else if(!contig) sub1.textContent = 'Meses não consecutivos: sem comparação com período anterior';
   else if(start-k<0) sub1.textContent = k===1 ? 'Primeiro mês da base' : 'Sem período anterior equivalente na base';
   else { const pm=months.slice(start-k,start), sp=statsFor(pm, lim);
@@ -565,7 +595,7 @@ function renderMonthly(){
     else if(s.n>0){ rows.push(['Situação',pctTxt(s.n)]); if(s.exc) rows.push(['Excedente','+'+nInt(s.exc)]); }
     rows.push(['Custo bruto',nBRL(s.c)]);
     if(p && !isPartial(m)) rows.push([`vs ${monthAbbr(months[i-1])}`,(s.n-p.n>0?'+':'')+nInt(s.n-p.n)]);
-    const note=[isPartial(m)?`Mês parcial (até ${dm(lastDate)})`:'', single()===null&&s.above.length?`Acima: ${s.above.join(', ')}`:''].filter(Boolean).join(' · ');
+    const note=[isPartial(m)?partialNote(m):'', single()===null&&s.above.length?`Acima: ${s.above.join(', ')}`:''].filter(Boolean).join(' · ');
     return {month:m,label:monthAbbr(m)+(isPartial(m)?'*':''),sel:selMonths.has(m),partial:isPartial(m),total:s.n,
       parts:[{v:s.dentro,color:'#0f7a3e'},{v:s.exc,color:'#f28c28',light:true}],
       aria:`${monthName(m)}: ${s.n} utilizações${s.exc?`, ${s.exc} acima do limite`:''}. Selecionar mês (Ctrl + clique para somar ao período)`,
@@ -574,7 +604,7 @@ function renderMonthly(){
   columns($('utilChart'), itemsU, {max:Math.max(...st.map(s=>s.n), single()===null?0:LIMIT*1.15)*1.1, limit: single()===null?0:LIMIT, labelAll:true, segLabels:true, fmtTick:v=>nInt(v), fmtVal:v=>nInt(v), aria:`Utilizações por mês, ${sc}`});
   const itemsC = months.map((m,i)=>{ const s=st[i]; return {month:m,label:monthAbbr(m)+(isPartial(m)?'*':''),sel:selMonths.has(m),partial:isPartial(m),total:s.c,parts:[{v:s.c,color:'#0f7a3e'}],
     aria:`${monthName(m)}: custo bruto ${nBRL(s.c)}. Selecionar mês`,
-    tip:{title:`${sc} · ${monthName(m)}`,rows:[['Custo bruto',nBRL(s.c)],['Utilizações',nInt(s.n)],['Custo por utilização',s.n?nBRL(s.c/s.n):'–']],note:isPartial(m)?`Mês parcial (até ${dm(lastDate)})`:''}}; });
+    tip:{title:`${sc} · ${monthName(m)}`,rows:[['Custo bruto',nBRL(s.c)],['Utilizações',nInt(s.n)],['Custo por utilização',s.n?nBRL(s.c/s.n):'–']],note:isPartial(m)?partialNote(m):''}}; });
   columns($('costChart'), itemsC, {max:Math.max(...st.map(s=>s.c))*1.1, ml:56, fmtTick:v=>v>=1000?(v/1000).toLocaleString('pt-BR')+' mil':String(v), fmtVal:v=>(v/1000).toLocaleString('pt-BR',{maximumFractionDigits:1}), labelAll:true, aria:`Custo bruto por mês, ${sc}`});
 }
 
@@ -616,7 +646,7 @@ function renderRanking(){
     const pill=el('span','pill '+st.k,(st.k==='over'?'▲ ':st.k==='warn'?'! ':st.k==='ok'?'✓ ':'')+st.short); v.appendChild(pill); row.appendChild(v);
     const tipRows=[['Utilizações',nInt(r.n)],['Meta do período',nInt(lim)],['% da meta',Math.round(r.n/lim*100)+'%'],[ex?'Excedente':'Saldo até a meta',ex?'+'+nInt(ex):nInt(sal)],['Custo bruto',nBRL(r.c)]];
     if(r.n) tipRows.push(['Custo por utilização',nBRL(r.c/r.n)]);
-    const note=selList().some(isPartial)?`Período inclui mês parcial (dados até ${dm(lastDate)})`:'';
+    const note=selList().some(isPartial)?'Período inclui mês parcial ou incompleto':'';
     const show=e=>{ const rc=row.getBoundingClientRect(); const pt=e.type.startsWith('pointer'); showTip(pt?e.clientX:rc.left+rc.width/2, pt?e.clientY:rc.top+rc.height/2, `${r.name} · ${periodName()}`, tipRows, `${st.label}${note?' · '+note:''}`); };
     row.addEventListener('pointermove',show); row.addEventListener('focus',show); row.addEventListener('pointerleave',hideTip); row.addEventListener('blur',hideTip);
     box.appendChild(row);
@@ -631,7 +661,7 @@ function weekSeries(){
     c:weeks.map((_,w)=>idx.reduce((s,l)=>s+wkc[l][w],0)),
     act:single()===null? weeks.map((_,w)=>idx.filter(l=>wk[l][w]>0).length) : null};
 }
-const wkStart = lbl => { const [d,m]=lbl.split('–')[0].split('/').map(Number); return `2026-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; };
+const wkStart = wkStartF;
 const partialWeek = w => wkStart(weeks[w]) < firstDate;
 function renderWeekly(){
   const S=weekSeries();
@@ -686,7 +716,7 @@ function renderTables(){
     mk(`Período selecionado · ${periodName()} · ${sc}`, ['Meses','Meta por loja','Utilizações','Excedente','Lojas acima da meta','Custo bruto'],
       [[`${k}${selList().some(isPartial)?' (inclui parcial)':''}`, `${LIMIT} × ${k} = ${periodLimit()}`, nInt(ps.n), nInt(ps.exc), `${ps.above.length} de ${ps.use}`, nBRL(ps.c)]]); }
   mk(`Por mês · ${sc}`, single()===null?['Mês','Utilizações','Dentro do limite','Excedente','Lojas acima','Custo bruto']:['Mês','Utilizações','% do limite','Excedente','Custo bruto'],
-    months.map(m=>{ const s=monthStats(m); const nm=monthName(m)+(isPartial(m)?' (parcial)':'');
+    months.map(m=>{ const s=monthStats(m); const nm=monthName(m)+(isPartial(m)?partialTag(m):'');
       return single()===null? [nm,nInt(s.n),nInt(s.dentro),nInt(s.exc),`${s.above.length} de ${s.use}`,nBRL(s.c)] : [nm,nInt(s.n),Math.round(s.n/LIMIT*100)+'%',nInt(s.exc),nBRL(s.c)]; }));
   { const lim=periodLimit(); mk(`Por loja · ${periodName()}`,['Loja','Utilizações','% da meta','Situação','Saldo (+) / excedente (−)','Custo bruto'],
       storeRows().map(r=>{ const st=storeStatus(r.n,lim); return [r.name,nInt(r.n),Math.round(r.n/lim*100)+'%',st.short,(r.n>lim?'−'+nInt(r.n-lim):nInt(lim-r.n)),nBRL(r.c)]; })); }
@@ -705,7 +735,7 @@ function renderCriteria(){
     `Cada job/turno registrado na Base de Dados do Controle de Estaff 2026 conta como 1 utilização.`,
     `O mês de cada utilização é o da data real do job (um mesmo job nunca é contado em dois meses). ${DATA.jobs.filter(j=>j[3]).length} jobs sem data legível entram no mês em que a semana fecha.`,
     `Limite de referência: ${LIMIT} utilizações por loja em cada mês. "Perto do limite" a partir de 80% (${Math.ceil(LIMIT*0.8)}). Na evolução semanal de uma loja, a linha "Limite ≈ ${(LIMIT/(52/12)).toFixed(0)} por semana" é o limite mensal dividido por 4,33 semanas.`,
-    `Meses parciais (${months.filter(isPartial).map(monthName).join(', ')||'nenhum'}) usam dados até ${dm(lastDate)}; não comparar diretamente com meses fechados.`,
+    `Meses parciais ou incompletos (${months.filter(isPartial).map(monthName).join(', ')||'nenhum'}): o último termina em ${dm(lastDate)} e meses com semanas faltando na base são marcados como incompletos; não compare diretamente com meses fechados.`,
     `A evolução semanal usa a semana do relatório do Estaff (segunda a domingo); a primeira semana é parcial (a base começa em ${dm(firstDate)}). Por isso o total mensal aqui pode diferir da aba "Detalhe Semanal" da planilha, onde semanas que cruzam o mês aparecem nos dois meses.`,
     `Custo = valor bruto (líquido + taxa) dos relatórios do Estaff. Atualizado em ${DATA.generated}.`
   ].forEach(t=>ul.appendChild(el('li','',t)));
@@ -724,48 +754,191 @@ const weekSort = (a,b) => { const k=n=>{ const m=WEEK_RX.exec(n); return m? m[2]
 const brlNum = s => { const v=String(s||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',','.'); return v===''?NaN:parseFloat(v); };
 const fmtBRL2 = n => n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 
-/* --- Leitura do PDF do relatório (gerado por jsPDF: texto simples, uma célula por bloco BT…ET) --- */
-const L1 = new TextDecoder('windows-1252');
-async function inflateBytes(u8){ const buf=await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); return L1.decode(buf); }
-async function pdfContentStreams(u8){
-  const s=L1.decode(u8), out=[], re=/stream\r?\n/g; let m;
-  while((m=re.exec(s))){
-    if(s.slice(m.index-3,m.index)==='end') continue;
-    const start=m.index+m[0].length, end=s.indexOf('endstream',start); if(end<0) break;
-    const dict=s.slice(s.lastIndexOf('obj',m.index),m.index); let body=null;
-    if(/FlateDecode/.test(dict)){ try{ body=await inflateBytes(u8.subarray(start,end)); }catch(e){ body=null; } } else body=s.slice(start,end);
-    if(body && /\bBT\b/.test(body) && /\bTj\b/.test(body)) out.push(body);
-    re.lastIndex=end+9;
-  }
-  return out;
+/* ===== Leitura tolerante de PDF (texto + posição). Sem dependências; usa DecompressionStream do navegador/Node. ===== */
+const PX_L1 = new TextDecoder('windows-1252');
+const pxStr = u8 => { let o=''; for(let i=0;i<u8.length;i+=8192) o+=String.fromCharCode.apply(null,u8.subarray(i,i+8192)); return o; };   // latin1 puro: 1 byte = 1 caractere
+const pxBytes = s => { const u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i)&255; return u; };
+async function pxInflate(u8){ const buf=await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); return new Uint8Array(buf); }
+function pxA85(u8){
+  let s=pxStr(u8).replace(/\s+/g,''); s=s.replace(/^<~/,''); const e=s.indexOf('~>'); if(e>=0) s=s.slice(0,e);
+  const out=[]; let g=[];
+  for(const ch of s){ if(ch==='z' && !g.length){ out.push(0,0,0,0); continue; } g.push(ch.charCodeAt(0)-33);
+    if(g.length===5){ let v=0; for(const x of g) v=v*85+x; out.push((v>>>24)&255,(v>>>16)&255,(v>>>8)&255,v&255); g=[]; } }
+  if(g.length>1){ const n=g.length; while(g.length<5) g.push(84); let v=0; for(const x of g) v=v*85+x; const b=[(v>>>24)&255,(v>>>16)&255,(v>>>8)&255,v&255]; out.push(...b.slice(0,n-1)); }
+  return Uint8Array.from(out);
 }
-const unesc = t => t.replace(/\\([0-7]{1,3}|[\s\S])/g,(_,c)=>/^[0-7]+$/.test(c)?String.fromCharCode(parseInt(c,8)):({n:'\n',r:'\r',t:'\t',b:'\b',f:'\f'}[c]||c));
-function pdfItems(body){
-  const items=[], re=/BT\s([\s\S]*?)\sET/g; let m;
-  while((m=re.exec(body))){
-    const b=m[1]; let x,y;
-    const td=/(-?[\d.]+)\s+(-?[\d.]+)\s+Td/.exec(b), tm=/(?:-?[\d.]+\s+){4}(-?[\d.]+)\s+(-?[\d.]+)\s+Tm/.exec(b);
-    if(td){ x=+td[1]; y=+td[2]; } else if(tm){ x=+tm[1]; y=+tm[2]; } else continue;
-    const parts=[...b.matchAll(/\(((?:\\[\s\S]|[^\\)])*)\)\s*Tj/g)].map(p=>unesc(p[1]));
-    if(parts.length) items.push({x,y,t:parts.join(' ').replace(/ /g,' ')});
+function pxAHex(u8){ const s=pxStr(u8).replace(/[^0-9A-Fa-f>]/g,''); const e=s.indexOf('>'); const h=(e>=0?s.slice(0,e):s); const out=[]; for(let i=0;i<h.length;i+=2) out.push(parseInt((h.slice(i,i+2)+'0').slice(0,2),16)); return Uint8Array.from(out); }
+async function pxDecodeStream(dict, raw){
+  const m=/\/Filter\s*(\[[^\]]*\]|\/\w+)/.exec(dict); const filters=m? (m[1].match(/\/\w+/g)||[]).map(x=>x.slice(1)) : [];
+  let d=raw;
+  for(const f of filters){
+    if(f==='FlateDecode'||f==='Fl'){ try{ d=await pxInflate(d); }catch(e){ return null; } }
+    else if(f==='ASCII85Decode'||f==='A85') d=pxA85(d);
+    else if(f==='ASCIIHexDecode'||f==='AHx') d=pxAHex(d);
+    else return null;                                          // LZW, DCT etc.: não suportado
+  }
+  return d;
+}
+/* Lê todos os objetos do arquivo (inclui objetos dentro de /ObjStm). Retorna {objs:Map(num→{dict,data}), info} */
+async function pxParse(u8){
+  const s=pxStr(u8), objs=new Map(), info={filters:{},producer:'',streams:0,undecoded:0};
+  const re=/(\d+)\s+(\d+)\s+obj\b/g; let m; const heads=[];
+  while((m=re.exec(s))) heads.push({num:+m[1],at:m.index+m[0].length});
+  for(let i=0;i<heads.length;i++){
+    const h=heads[i], end=s.indexOf('endobj',h.at); if(end<0) continue;
+    const body=s.slice(h.at, end), sm=/stream\r?\n/.exec(body);
+    let dict=body, data=null;
+    if(sm){ dict=body.slice(0,sm.index); let st=sm.index+sm[0].length, en=body.lastIndexOf('endstream'); if(en<st) en=body.length;
+      const lm=/\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(dict); if(lm && st+(+lm[1])<=body.length && body.slice(st+(+lm[1])).trimStart().startsWith('endstream')) en=st+(+lm[1]);
+      data=pxBytes(body.slice(st,en)); info.streams++;
+      for(const f of (/\/Filter\s*(\[[^\]]*\]|\/\w+)/.exec(dict)||['',''])[1].match(/\/\w+/g)||[]) info.filters[f.slice(1)]=(info.filters[f.slice(1)]||0)+1; }
+    objs.set(h.num,{dict,data});
+  }
+  const pm=/\/Producer\s*\(([^)]*)\)/.exec(s); if(pm) info.producer=pm[1];
+  for(const [num,o] of [...objs]){
+    if(o.data && /\/Type\s*\/ObjStm/.test(o.dict)){
+      const d=await pxDecodeStream(o.dict,o.data); if(!d) continue; const t=pxStr(d);
+      const n=+(/\/N\s+(\d+)/.exec(o.dict)||[0,0])[1], first=+(/\/First\s+(\d+)/.exec(o.dict)||[0,0])[1];
+      const nums=(t.slice(0,first).match(/\d+/g)||[]).map(Number);
+      for(let k=0;k<n;k++){ const on=nums[2*k], off=nums[2*k+1], nx=nums[2*k+3]; objs.set(on,{dict:t.slice(first+off, nx!==undefined? first+nx : t.length),data:null}); }
+    }
+  }
+  return {objs,info};
+}
+/* ToUnicode: devolve {len, map} (len = nº de bytes por código) */
+function pxCMap(text){
+  const map=new Map(); let len=1;
+  const hex=h=>String.fromCharCode(...(h.match(/.{1,4}/g)||[]).map(x=>parseInt(x,16)));
+  for(const b of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) for(const p of b[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]*)>/g)){ len=Math.max(len,p[1].length/2); map.set(parseInt(p[1],16),hex(p[2])); }
+  for(const b of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)){
+    for(const p of b[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])/g)){
+      len=Math.max(len,p[1].length/2); const lo=parseInt(p[1],16), hi=parseInt(p[2],16);
+      if(p[3][0]==='['){ const arr=[...p[3].matchAll(/<([0-9A-Fa-f]*)>/g)].map(x=>x[1]); for(let c=lo;c<=hi&&c-lo<arr.length;c++) map.set(c,hex(arr[c-lo])); }
+      else { const base=p[3].slice(1,-1); const bs=hex(base); for(let c=lo;c<=hi&&c-lo<70000;c++){ map.set(c, bs.slice(0,-1)+String.fromCharCode(bs.charCodeAt(bs.length-1)+(c-lo))); } }
+    }
+  }
+  return {len,map};
+}
+async function pxFonts(objs){
+  const cm=new Map();                                          // nº do objeto da fonte → cmap
+  for(const [num,o] of objs){ const t=/\/ToUnicode\s+(\d+)\s+\d+\s+R/.exec(o.dict); if(!t) continue; const u=objs.get(+t[1]); if(!u||!u.data) continue; const d=await pxDecodeStream(u.dict,u.data); if(d) cm.set(num,pxCMap(pxStr(d))); }
+  const names=new Map();                                       // /F1 → nº do objeto da fonte
+  const grab=txt=>{ for(const p of txt.matchAll(/\/([^\s\/<>\[\]()]+)\s+(\d+)\s+\d+\s+R/g)) names.set(p[1],+p[2]); };
+  for(const [,o] of objs){
+    for(const fm of o.dict.matchAll(/\/Font\s*<<([\s\S]*?)>>/g)) grab(fm[1]);
+    const ind=/\/Font\s+(\d+)\s+\d+\s+R/.exec(o.dict); if(ind&&objs.get(+ind[1])) grab(objs.get(+ind[1]).dict);
+  }
+  const fontCm=new Map(); for(const [n,num] of names){ if(cm.has(num)) fontCm.set(n,cm.get(num)); else { // fontes Type0 apontam o ToUnicode no próprio objeto
+      const o=objs.get(num); if(o){ const t=/\/ToUnicode\s+(\d+)/.exec(o.dict); if(t&&cm.has(num)) fontCm.set(n,cm.get(num)); } } }
+  return fontCm;
+}
+/* Interpretador mínimo de conteúdo: devolve [{x,y,t}] */
+function pxUnesc(t){ return t.replace(/\\([0-7]{1,3}|\r\n|[\s\S])/g,(_,c)=>/^[0-7]+$/.test(c)?String.fromCharCode(parseInt(c,8)&255):({n:'\n',r:'\r',t:'\t',b:'\b',f:'\f','\r\n':''}[c]??c)); }
+function pxShow(raw, cmap, isHex){
+  let codes;
+  if(isHex){ let h=raw.replace(/\s+/g,''); if(h.length%2) h+='0'; codes=h.match(/../g)||[]; codes=codes.map(x=>parseInt(x,16)); } else codes=[...pxUnesc(raw)].map(c=>c.charCodeAt(0)&255);
+  if(cmap){ const n=cmap.len, out=[]; for(let i=0;i+n<=codes.length;i+=n){ let c=0; for(let k=0;k<n;k++) c=c*256+codes[i+k]; out.push(cmap.map.has(c)?cmap.map.get(c):''); } return out.join(''); }
+  return PX_L1.decode(Uint8Array.from(codes));
+}
+function pxItems(content, fontCm){
+  const items=[]; const tok=/\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)|<[0-9A-Fa-f\s]*>|\[(?:\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)|<[0-9A-Fa-f\s]*>|[^\]()<])*\]|\/[^\s\/<>\[\]()]+|[-+]?\d*\.?\d+|[A-Za-z'"*]+/g;
+  const bt=/\bBT\b([\s\S]*?)\bET\b/g; let b;
+  while((b=bt.exec(content))){
+    let x=0,y=0,lx=0,ly=0,lead=0,font=null; const st=[]; let m;
+    const pos=(nx,ny)=>{ lx=nx; ly=ny; x=nx; y=ny; };
+    tok.lastIndex=0; const body=b[1];
+    while((m=tok.exec(body))){
+      const t=m[0];
+      if(/^[-+]?\d*\.?\d+$/.test(t)||t[0]==='('||t[0]==='<'||t[0]==='['||t[0]==='/'){ st.push(t); continue; }
+      const num=i=>parseFloat(st[st.length-i]);
+      switch(t){
+        case 'Tf': font=(st[st.length-2]||'').slice(1); break;
+        case 'Td': pos(lx+num(2), ly+num(1)); break;
+        case 'TD': lead=-num(1); pos(lx+num(2), ly+num(1)); break;
+        case 'TL': lead=num(1); break;
+        case 'Tm': pos(num(2),num(1)); break;
+        case 'T*': pos(lx, ly-lead); break;
+        case 'Tj': case "'": case '"': {
+          if(t!=='Tj') pos(lx, ly-lead);
+          const s=st[st.length-1]; if(s&&(s[0]==='('||s[0]==='<')){ const tx=pxShow(s[0]==='('?s.slice(1,-1):s.slice(1,-1), fontCm&&fontCm.get(font), s[0]==='<'); if(tx.trim()) items.push({x,y,t:tx.replace(/ /g,' ')}); } break; }
+        case 'TJ': {
+          const a=st[st.length-1]||''; let out='';
+          for(const p of a.matchAll(/\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)|<[0-9A-Fa-f\s]*>|-?\d*\.?\d+/g)){ const q=p[0];
+            if(q[0]==='('||q[0]==='<') out+=pxShow(q.slice(1,-1), fontCm&&fontCm.get(font), q[0]==='<'); else if(parseFloat(q)<-180) out+=' '; }
+          if(out.trim()) items.push({x,y,t:out.replace(/ /g,' ')}); break; }
+      }
+      st.length=0;
+    }
   }
   return items;
 }
-function parseReport(streams){
-  let loja=null, period=null, jobs=NaN, bruto=NaN, xBruto=754; const rows=[];
-  for(const body of streams){
-    const it=pdfItems(body);
-    for(const i of it){ const m=/^Cabana Burger\s*-\s*(.+?)\s*\|\s*(\d{2}\/\d{2}\/\d{4})\s+a\s+(\d{2}\/\d{2}\/\d{4})/.exec(i.t); if(m){ loja=m[1].trim(); period=[m[2],m[3]]; } }
-    const below=label=>{ const h=it.find(i=>i.t===label); if(!h) return null; const c=it.filter(i=>Math.abs(i.x-h.x)<2 && i.y<h.y).sort((a,b)=>b.y-a.y)[0]; return c?c.t:null; };
-    if(Number.isNaN(jobs) && below('JOBS')!==null){ jobs=parseInt(below('JOBS'),10); bruto=brlNum(below('BRUTO')); }
-    const hb=it.find(i=>/^Valor\s*Bruto$/.test(i.t)); if(hb) xBruto=hb.x;
-    for(const id of it.filter(i=>i.x<60 && /^\d{8}$/.test(i.t))){
-      const cells=it.filter(i=>Math.abs(i.y-id.y)<1.5);
-      const d=cells.find(c=>/^\d{2}\/\d{2}\/\d{4}$/.test(c.t)), b=cells.find(c=>Math.abs(c.x-xBruto)<5);
-      rows.push({id:id.t, data:d?d.t:null, bruto:b?brlNum(b.t):NaN});
-    }
+/* Extrai os itens de texto de todas as páginas (na ordem dos objetos) */
+async function pxText(u8){
+  const {objs,info}=await pxParse(u8), fontCm=await pxFonts(objs), pages=[];
+  for(const [num,o] of objs){
+    if(!o.data) continue; if(/\/Type\s*\/(ObjStm|XRef|Font|FontDescriptor|XObject)\b|\/Subtype\s*\/(Image|Type1C|CIDFontType0C|OpenType)\b|\/Length1\b/.test(o.dict)) continue;
+    const d=await pxDecodeStream(o.dict,o.data); if(!d){ info.undecoded++; continue; }
+    const t=pxStr(d); if(/\bBT\b/.test(t) && /\b(Tj|TJ)\b/.test(t)) pages.push({num,items:pxItems(t,fontCm)});
   }
-  return {loja,period,jobs,bruto,rows};
+  info.pages=pages.length; info.fontsWithMap=fontCm.size;
+  return {pages,info};
+}
+const pxMoney = s => /^(R\$\s*)?-?\d{1,3}(\.\d{3})*,\d{2}$|^(R\$\s*)?-?\d+,\d{2}$/.test(s.trim());
+const pxNum = s => { const v=String(s||'').replace(/[^\d,.-]/g,'').replace(/\./g,'').replace(',','.'); return v===''?NaN:parseFloat(v); };
+/* Relatório do Estaff: título (loja + período), totais (JOBS e BRUTO) e uma linha por job.
+   Tolerante a texto fragmentado (alguns geradores quebram "R$ 112,00" em pedaços): células de dinheiro são remontadas. */
+const PX_MONEY_FULL = /^R\$\s*-?\d{1,3}(\.\d{3})*,\d{2}$|^R\$\s*-?\d+,\d{2}$/;
+function pxMoneyCells(items){          // items já ordenados por x numa linha
+  const hasRS=items.some(i=>/R\$/.test(i.t)); const out=[];
+  if(!hasRS){ items.forEach(i=>{ if(pxMoney(i.t)) out.push({x:i.x,t:i.t.trim()}); }); return out; }
+  for(let k=0;k<items.length;k++){
+    if(!/^\s*R\$/.test(items[k].t)) continue; let buf=items[k].t.trim(), x=items[k].x, j=k;
+    while(!PX_MONEY_FULL.test(buf) && j+1<items.length && !/^\s*R\$/.test(items[j+1].t) && buf.length<16){ j++; buf+=items[j].t.trim(); }
+    if(PX_MONEY_FULL.test(buf)){ out.push({x,t:buf}); k=j; }
+  }
+  return out;
+}
+function pxReport(pages){
+  const all=pages.flatMap(p=>p.items.map(i=>({...i,pg:p.num})));
+  const rep={loja:null,period:null,jobs:NaN,bruto:NaN,rows:[]};
+  const lines=[]; for(const i of all){ let L=lines.find(l=>l.pg===i.pg&&Math.abs(l.y-i.y)<1.6); if(!L){ L={y:i.y,pg:i.pg,c:[]}; lines.push(L); } L.c.push(i); }
+  lines.forEach(L=>{ L.c.sort((a,b)=>a.x-b.x); L.j=L.c.map(c=>c.t).join(''); });
+  const joined=all.map(i=>i.t).join('');
+  let m=/Cabana Burger\s*[-–]\s*(.+?)\s*[|(]/.exec(joined); if(m) rep.loja=m[1].trim();
+  m=/(\d{2}\/\d{2}\/\d{4})\s*(?:a|à|até|ate|-|–|—)\s*(\d{2}\/\d{2}\/\d{4})/i.exec(joined); if(m) rep.period=[m[1],m[2]];
+  // ponto de ancoragem (x) de um rótulo, mesmo quebrado em fragmentos
+  const anchor=(L,rx)=>{ const mm=rx.exec(L.j); if(!mm) return null; let pos=0; for(const c of L.c){ if(mm.index<pos+c.t.length) return c; pos+=c.t.length; } return null; };
+  const below=(label,cands)=>{ let best=null; for(const L of lines){ const a=anchor(L,label); if(!a) continue;
+      for(const c of cands){ if(c.pg!==L.pg||Math.abs(c.x-a.x)>45||Math.abs(c.y-L.y)<2||Math.abs(c.y-L.y)>70) continue; const d=Math.abs(c.y-L.y); if(!best||d<best.d) best={d,t:c.t}; } if(best) break; } return best?best.t:null; };
+  const ints=all.filter(i=>/^\d+$/.test(i.t.trim())).map(i=>({...i,t:i.t.trim()}));
+  const moneyAll=lines.flatMap(L=>pxMoneyCells(L.c).map(c=>({x:c.x,y:L.y,pg:L.pg,t:c.t})));
+  const j=below(/JOBS/,ints); if(j!==null) rep.jobs=parseInt(j,10);
+  const b=below(/BRUTO/,moneyAll); if(b!==null) rep.bruto=pxNum(b);
+  let hx=null; for(const L of lines){ const a=anchor(L,/(Valor|Vl\.?)\s*Bruto/i); if(a){ hx=a.x; break; } }
+  if(hx===null){ const bi=all.find(i=>/^Bruto$/.test(i.t.trim())); if(bi) hx=bi.x; }
+  const raw=[];
+  for(const L of lines){
+    const im=/^\s*(\d{8})/.exec(L.j); if(!im) continue;
+    const dm=/(\d{2}\/\d{2}\/\d{4})/.exec(L.j.slice(L.j.indexOf(im[1])+8));
+    raw.push({id:im[1],data:dm?dm[1]:null,cells:pxMoneyCells(L.c)});
+  }
+  // coluna do Valor Bruto: a que tem valor em todas as linhas e cuja soma bate com o total BRUTO do relatório (não depende do cabeçalho)
+  let col=null;
+  if(raw.length && !Number.isNaN(rep.bruto)){
+    const groups=new Map();
+    raw.forEach((r,ri)=>r.cells.forEach(c=>{ const k=Math.round(c.x/8); const g=groups.get(k)||{x:c.x,sum:0,rows:new Set()}; if(!g.rows.has(ri)){ g.sum+=pxNum(c.t); g.rows.add(ri); } groups.set(k,g); }));
+    const hit=[...groups.values()].filter(g=>g.rows.size===raw.length && Math.abs(g.sum-rep.bruto)<0.015);
+    if(hit.length) col=(hx!==null? hit.slice().sort((p,q)=>Math.abs(p.x-hx)-Math.abs(q.x-hx)) : hit)[0].x;
+  }
+  if(col===null) col=hx;
+  rep.col=col;
+  for(const r of raw){
+    let bc=null;
+    if(col!==null){ const near=r.cells.map(c=>({c,d:Math.abs(c.x-col)})).sort((p,q)=>p.d-q.d)[0]; if(near&&near.d<45) bc=near.c; }
+    if(!bc) bc=r.cells[r.cells.length-1];
+    rep.rows.push({id:r.id,data:r.data,bruto:bc?pxNum(bc.t):NaN});
+  }
+  return rep;
 }
 
 /* --- Acesso à pasta: Chrome/Edge (leitura e gravação direta) ou seleção de pasta + downloads --- */
@@ -807,35 +980,95 @@ let updating=false;
 const ulog = (ul, text, kind='run') => { const li=el('li',kind,text); ul.appendChild(li); return { set(t,k){ li.textContent=t; if(k) li.className=k; } }; };
 function mkZip(dirName, list){ const z=new JSZip(), d=z.folder(dirName); list.slice().sort((a,b)=>a[0].localeCompare(b[0],'pt-BR')).forEach(([n,b])=>d.file(n,b)); return z.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}}); }
 
+const storeFromFile = n => { const m=/Cabana[_ ]Burger[_ -]+(.+?)_?\[/i.exec(String(n).normalize('NFC')); return m? m[1].replace(/_/g,' ').trim() : null; };
+const normName = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/gi,'').toLowerCase();
+const shortZip = n => n.replace(/^Relatório_estaff_-_Cabana_Burger_-_/,'').replace(/_\[.*$/,'').replace(/_/g,' ');
+function diagText(zipName, entries, tried){
+  const L=[`Zip: ${zipName}`, `Arquivos no zip: ${entries.map(e=>`${e.name} (${e.size} bytes)`).join(' | ')}`];
+  tried.forEach(t=>{ L.push(`— PDF analisado: ${t.name} (${t.size} bytes) · gerador: ${t.info?t.info.producer||'?':'?'} · filtros: ${t.info?JSON.stringify(t.info.filters):'?'} · páginas com texto: ${t.info?t.info.pages:'?'} · fontes com mapa: ${t.info?t.info.fontsWithMap:'?'} · itens de texto: ${t.nItems}`);
+    if(t.err) L.push(`  erro: ${t.err}`);
+    if(t.rep) L.push(`  título → loja: ${t.rep.loja||'?'} · período: ${t.rep.period?t.rep.period.join(' a '):'?'} · JOBS: ${Number.isNaN(t.rep.jobs)?'?':t.rep.jobs} · BRUTO: ${Number.isNaN(t.rep.bruto)?'?':t.rep.bruto} · linhas de job lidas: ${t.rep.rows.length}`);
+    if(t.sample) L.push('  amostra do texto (x, y, conteúdo):\n'+t.sample.map(i=>`    ${i.x.toFixed(1)}, ${i.y.toFixed(1)}: ${i.t}`).join('\n')); });
+  return L.join('\n');
+}
+async function readStoreZip(z, f){
+  const [ds,ms,de,me]=WEEK_RX.exec(f.name).slice(1);
+  const jz=await JSZip.loadAsync(await z.read()); const boletos=[], nfs=[], cands=[], entries=[];
+  for(const [path,entry] of Object.entries(jz.files)){
+    if(entry.dir) continue; const base=path.split('/').pop(); const bytes=await entry.async('uint8array'); entries.push({name:base,size:bytes.length});
+    if(!/\.pdf$/i.test(base)) continue;
+    if(/boleto/i.test(base)) boletos.push([base,bytes]); else if(/^(NF|ND|Nota)(?:[_ \-]|$)/i.test(base)) nfs.push([base,bytes]); else cands.push([base,bytes]);
+  }
+  const out={boletos,nfs,rep:null,loja:null,diag:'',err:null};
+  const tried=[];
+  for(const [name,bytes] of cands){
+    const t={name,size:bytes.length}; tried.push(t);
+    try{ const {pages,info}=await pxText(bytes); t.info=info; t.nItems=pages.reduce((s,p)=>s+p.items.length,0); t.sample=pages.length?pages[0].items.slice(0,25):[]; t.rep=pxReport(pages);
+      if(t.rep.rows.length && !Number.isNaN(t.rep.jobs)){ out.rep=t.rep; break; } }
+    catch(e){ t.err=e.message; t.nItems=0; }
+  }
+  out.diag=diagText(z.name,entries,tried);
+  if(!cands.length){ out.err='nenhum PDF de relatório encontrado no zip (só boletos/notas)'; return out; }
+  if(!out.rep && tried.length && tried.every(t=>t.info && t.info.pages===0 && (t.info.filters.DCTDecode||t.info.filters.JPXDecode))){ out.imageOnly=true; out.loja=storeFromFile(z.name); out.err='o relatório veio como imagem (sem texto)'; return out; }
+  if(!out.rep){ const t=tried[tried.length-1]||{}; out.err = t.rep&&t.rep.rows.length&&Number.isNaN(t.rep.jobs) ? 'não achei o total de jobs (JOBS) no relatório' : (t.nItems? 'não reconheci a tabela de jobs no relatório' : 'não consegui extrair o texto do PDF do relatório'); return out; }
+  const rep=out.rep, fileLoja=storeFromFile(z.name);
+  out.loja = fileLoja || rep.loja;
+  if(!out.loja){ out.err='não consegui identificar a loja (nem pelo relatório, nem pelo nome do arquivo)'; return out; }
+  const bm=/\[(\d{2})_(\d{2})_a_(\d{2})_(\d{2})\]/.exec(z.name);
+  if(bm && (bm[1]!==ds||bm[2]!==ms||bm[3]!==de||bm[4]!==me)){ out.err=`o período do arquivo (${bm[1]}/${bm[2]} a ${bm[3]}/${bm[4]}) não bate com a pasta ${f.label}`; return out; }
+  if(rep.period){ const [p1,p2]=rep.period; if(p1.slice(0,5)!==`${ds}/${ms}` || p2.slice(0,5)!==`${de}/${me}`){ out.err=`período do relatório (${p1} a ${p2}) não bate com a pasta ${f.label}`; return out; } }
+  out.year = rep.period ? rep.period[1].slice(6) : String(new Date().getFullYear());
+  return out;
+}
+
+/* Lojas cujo relatório veio como imagem: o usuário informa os 2 totais do topo da imagem (Núm. de Jobs e Valor Bruto Total) */
+function askManual(R, f, body, ul){
+  return new Promise(resolve=>{
+    const box=el('div','manual'); const n=R.manual.length;
+    box.appendChild(el('p','note',`Em ${n===1?'1 loja':n+' lojas'} o relatório desta semana veio como imagem (sem texto), e não dá para ler automaticamente. Abra o PDF de cada loja e informe os dois totais que aparecem no topo da página: "Núm. de Jobs" e "Valor Bruto Total". Esses jobs entram no painel como data estimada (mês em que a semana fecha).`));
+    const t=el('table','plain'); const hr=el('tr'); ['Loja','Núm. de Jobs','Valor Bruto Total (R$)'].forEach(x=>hr.appendChild(el('th','',x))); t.appendChild(hr);
+    const ins=R.manual.map(m=>{ const tr=el('tr'); tr.appendChild(el('td','',m.loja));
+      const mk=(ph,mode)=>{ const i=document.createElement('input'); i.type='text'; i.inputMode=mode; i.placeholder=ph; i.className='minp'; i.setAttribute('aria-label',`${m.loja}: ${ph}`); const td=el('td'); td.appendChild(i); tr.appendChild(td); return i; };
+      const j=mk('2','numeric'), b=mk('345,00','decimal'); t.appendChild(tr); return {m,j,b}; });
+    box.appendChild(t); const msg=el('p','note',''); box.appendChild(msg);
+    const act=el('div','pick'); const ok=el('button','btn','Adicionar semana ao painel'); ok.type='button'; const skip=el('button','btn ghost','Pular esta semana'); skip.type='button'; act.append(ok,skip); box.appendChild(act); body.appendChild(box); ins[0].j.focus();
+    const done=v=>{ box.remove(); resolve(v); };
+    skip.addEventListener('click',()=>{ R.errors.push('totais manuais não informados (semana pulada)'); ulog(ul,`Semana ${f.label}: pulada, sem os totais das lojas em imagem.`,'warn'); done(false); });
+    ok.addEventListener('click',()=>{
+      const vals=[]; for(const x of ins){ const jobs=parseInt(x.j.value.trim(),10), bruto=pxNum(x.b.value); if(!(jobs>0) || !(bruto>0)){ msg.textContent=`Confira ${x.m.loja}: informe o número de jobs (inteiro) e o valor bruto total (ex.: 1.276,50).`; msg.className='note err'; return; } vals.push({loja:x.m.loja,jobs,bruto:Math.round(bruto*100)/100}); }
+      const [ds,ms,de,me]=WEEK_RX.exec(f.name).slice(1); const now=new Date(); let yr=now.getFullYear(); if(Number(me)>now.getMonth()+2) yr--;
+      vals.forEach(v=>{ const per=Math.round(v.bruto/v.jobs*100)/100; let rest=v.bruto;
+        for(let k=0;k<v.jobs;k++){ const val=k===v.jobs-1? Math.round(rest*100)/100 : per; rest-=val; R.jobs.push({loja:v.loja, iso:`${yr}-${me}-${de}`, est:1, bruto:val}); }
+        R.stores.push({loja:v.loja, jobs:v.jobs, bruto:v.bruto, manual:true}); ulog(ul,`  ${v.loja}: ${v.jobs} jobs · ${fmtBRL2(v.bruto)} (informado manualmente)`,'ok'); });
+      R.manual=[]; done(true);
+    });
+  });
+}
+
 async function processWeek(ad, f, ul){
-  const R={folder:f.name,label:f.label,ok:false,stores:[],jobs:[],zips:0,errors:[]};
+  const R={folder:f.name,label:f.label,ok:false,stores:[],jobs:[],zips:0,errors:[],diags:[],manual:[]};
   const head=ulog(ul,`Semana ${f.label}: lendo os zips…`);
   const zips=await ad.zips(f);
   if(!zips.length){ head.set(`Semana ${f.label}: nenhum zip encontrado na pasta.`,'err'); R.errors.push('sem zips'); return R; }
   const boletos=[], nfs=[];
   const [ds,ms,de,me]=WEEK_RX.exec(f.name).slice(1);
   for(const z of zips){
-    const row=ulog(ul,`  ${z.name.replace(/^Relatório_estaff_-_Cabana_Burger_-_/,'').replace(/_\[.*$/,'').replace(/_/g,' ')}: lendo…`);
+    const row=ulog(ul,`  ${shortZip(z.name)}: lendo…`);
     try{
-      const jz=await JSZip.loadAsync(await z.read()); let report=null, others=0;
-      for(const [path,entry] of Object.entries(jz.files)){
-        if(entry.dir) continue; const base=path.split('/').pop(); if(!/\.pdf$/i.test(base)) continue;
-        if(/boleto/i.test(base)) boletos.push([base, await entry.async('uint8array')]);
-        else if(/^(NF_|Nota_De_Debito)/i.test(base)) nfs.push([base, await entry.async('uint8array')]);
-        else { report=await entry.async('uint8array'); others++; }
-      }
-      if(!report) throw new Error('relatório de jobs não encontrado no zip');
-      const rep=parseReport(await pdfContentStreams(report));
-      if(!rep.loja) throw new Error('não consegui identificar a loja no relatório');
-      const [p1,p2]=rep.period||[]; if(!p1 || p1.slice(0,5)!==`${ds}/${ms}` || p2.slice(0,5)!==`${de}/${me}`) throw new Error(`período do relatório (${rep.period?rep.period.join(' a '):'?'}) não bate com a pasta ${f.label}`);
-      if(!rep.rows.length || rep.rows.some(r=>Number.isNaN(r.bruto))) throw new Error('não consegui ler todas as linhas de jobs');
-      const soma=rep.rows.reduce((s,r)=>s+r.bruto,0);
-      if(rep.rows.length!==rep.jobs) throw new Error(`conferência falhou: li ${rep.rows.length} jobs, o relatório informa ${rep.jobs}`);
-      if(Math.abs(soma-rep.bruto)>0.01) throw new Error(`conferência falhou: soma ${fmtBRL2(soma)} ≠ total do relatório ${fmtBRL2(rep.bruto)}`);
-      rep.rows.forEach(r=>{ if(r.data){ const [d,m,y]=r.data.split('/'); R.jobs.push({loja:rep.loja, iso:`${y}-${m}-${d}`, est:0, bruto:r.bruto}); } else R.jobs.push({loja:rep.loja, iso:`${p2.slice(6)}-${me}-${de}`, est:1, bruto:r.bruto}); });   // sem data legível: entra no mês em que a semana fecha
-      R.stores.push({loja:rep.loja, jobs:rep.rows.length, bruto:soma});
-      row.set(`  ${rep.loja}: ${rep.rows.length} jobs · ${fmtBRL2(soma)} · conferido com o total do relatório`,'ok');
-    }catch(e){ R.errors.push(`${z.name}: ${e.message}`); row.set(`  ${z.name}: ${e.message}`,'err'); }
+      const r=await readStoreZip(z,f); boletos.push(...r.boletos); nfs.push(...r.nfs);
+      if(r.imageOnly && r.loja){ R.manual.push({zip:z.name,loja:r.loja}); row.set(`  ${r.loja}: relatório em imagem (sem texto); vou pedir os totais`,'warn'); continue; }
+      if(r.err){ R.errors.push(`${z.name}: ${r.err}`); R.diags.push(r.diag); row.set(`  ${shortZip(z.name)}: ${r.err}`,'err'); continue; }
+      const rep=r.rep;
+      if(rep.rows.some(x=>Number.isNaN(x.bruto))) { R.diags.push(r.diag); throw new Error('não consegui ler o valor bruto de todos os jobs'); }
+      const soma=Math.round(rep.rows.reduce((s,x)=>s+x.bruto,0)*100)/100;
+      if(rep.rows.length!==rep.jobs){ R.diags.push(r.diag); throw new Error(`conferência falhou: li ${rep.rows.length} jobs, o relatório informa ${rep.jobs}`); }
+      if(Number.isNaN(rep.bruto)){ R.diags.push(r.diag); throw new Error('não achei o total BRUTO no relatório para conferir'); }
+      if(Math.abs(soma-rep.bruto)>0.01){ R.diags.push(r.diag); throw new Error(`conferência falhou: soma ${fmtBRL2(soma)} ≠ total do relatório ${fmtBRL2(rep.bruto)}`); }
+      rep.rows.forEach(x=>{ if(x.data){ const [d,m,y]=x.data.split('/'); R.jobs.push({loja:r.loja, iso:`${y}-${m}-${d}`, est:0, bruto:x.bruto}); } else R.jobs.push({loja:r.loja, iso:`${r.year}-${me}-${de}`, est:1, bruto:x.bruto}); });   // sem data legível: entra no mês em que a semana fecha
+      R.stores.push({loja:r.loja, jobs:rep.rows.length, bruto:soma});
+      const known=DATA.lojas.some(n=>normName(n)===normName(r.loja));
+      row.set(`  ${r.loja}${known?'':' (loja nova no painel)'}: ${rep.rows.length} ${rep.rows.length===1?'job':'jobs'} · ${fmtBRL2(soma)} · conferido com o total do relatório`,'ok');
+    }catch(e){ R.errors.push(`${z.name}: ${e.message}`); row.set(`  ${shortZip(z.name)}: ${e.message}`,'err'); }
   }
   // zips de saída (gerados mesmo que alguma conferência falhe: são só o agrupamento dos PDFs originais)
   if(boletos.length || nfs.length){
@@ -847,8 +1080,8 @@ async function processWeek(ad, f, ul){
       zl.set(`Semana ${f.label}: zips gerados · Boletos (${boletos.length}) e NF + Notas de Débito (${nfs.length})`,'ok');
     }catch(e){ R.errors.push('gravação dos zips: '+e.message); zl.set('Não consegui gravar os zips: '+e.message,'err'); }
   }
-  R.ok = R.errors.length===0 && R.stores.length>0;
-  head.set(R.ok?`Semana ${f.label}: ${R.jobs.length} jobs em ${R.stores.length} lojas`:`Semana ${f.label}: não foi adicionada ao painel (veja os avisos acima)`, R.ok?'ok':'err');
+  R.ok = R.errors.length===0 && R.stores.length>0 && !R.manual.length;
+  if(R.manual.length && !R.errors.length) head.set(`Semana ${f.label}: ${R.stores.length} loja(s) lidas automaticamente e ${R.manual.length} com relatório em imagem`,'warn'); else head.set(R.ok?`Semana ${f.label}: ${R.jobs.length} jobs em ${R.stores.length} lojas`:`Semana ${f.label}: não foi adicionada ao painel (veja os avisos acima). Os zips de boletos e notas foram gerados mesmo assim.`, R.ok?'ok':'err');
   return R;
 }
 
@@ -902,7 +1135,7 @@ async function runUpdate(forcePick=false){
     ulog(ul,`${ad.folders.length} pasta(s) de semana encontrada(s) · última no painel: ${DATA.weeks[DATA.weeks.length-1]}`,'ok');
     if(!pending.length){ ulog(ul,'Tudo em dia: não há semana nova para adicionar.','ok'); return finish(); }
     ulog(ul,`Semana(s) nova(s): ${pending.map(f=>f.label).join(', ')}`,'ok');
-    const results=[]; for(const f of pending) results.push(await processWeek(ad,f,ul));
+    const results=[]; for(const f of pending){ const R=await processWeek(ad,f,ul); if(R.manual.length && !R.errors.length) await askManual(R,f,body,ul); R.ok = R.errors.length===0 && R.stores.length>0 && !R.manual.length; if(R.ok && R.stores.some(s=>s.manual)) ulog(ul,`Semana ${f.label}: ${R.jobs.length} jobs em ${R.stores.length} lojas (inclui totais informados manualmente)`,'ok'); results.push(R); }
     const good=results.filter(r=>r.ok);
     if(good.length){
       applyWeeks(good);
@@ -916,6 +1149,12 @@ async function runUpdate(forcePick=false){
       results.forEach(r=>{ const tr=el('tr'); [r.label, String(r.stores.length), nInt(r.jobs.length), fmtBRL2(r.jobs.reduce((s,j)=>s+j.bruto,0)), r.zips?'2 gerados':'–', r.ok?'atualizado':'não adicionada'].forEach(c=>tr.appendChild(el('td','',c))); t.appendChild(tr); });
       body.appendChild(t);
     }
+    { const dg=results.flatMap(r=>r.diags||[]); if(dg.length){
+        const det=document.createElement('details'); det.className='diag'; const sm=el('summary','','Detalhes técnicos (para suporte)'); det.appendChild(sm);
+        const txt=dg.join('\n\n'); const pre=el('pre','',txt); det.appendChild(pre);
+        const cp=el('button','btn ghost','Copiar diagnóstico'); cp.type='button';
+        cp.addEventListener('click',async()=>{ try{ await navigator.clipboard.writeText(txt); cp.textContent='Copiado ✓'; }catch(e){ const r=document.createRange(); r.selectNodeContents(pre); const s=getSelection(); s.removeAllRanges(); s.addRange(r); cp.textContent='Selecionado: use Ctrl+C'; } });
+        det.appendChild(cp); body.appendChild(det); } }
     if(downloads.length){
       body.appendChild(el('p','note','Baixe os arquivos gerados e salve-os na pasta da semana (zips) e na pasta Estaff (dashboard):'));
       const box=el('div','dl'); downloads.forEach(d=>{ const a=el('a','btn ghost',`Baixar ${d.name}`); a.href=URL.createObjectURL(d.blob); a.download=d.name; box.appendChild(a); }); body.appendChild(box);
